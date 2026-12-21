@@ -1,4 +1,4 @@
-<!doctype html>
+<!-- <!doctype html>
 <html>
   <head>
     <meta charset="UTF-8" />
@@ -10,4 +10,147 @@
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
+</html> -->
+
+
+
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Earn App</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#fff);--tx:var(--tg-theme-text-color,#111);--ac:var(--tg-theme-button-color,#2481cc);--off:#8885;--bd:#8884}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;padding:12px;min-height:100vh}
+.hd{display:flex;justify-content:space-between;font-weight:700;margin-bottom:12px}
+.pts{color:var(--ac)}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tab{flex:1;padding:10px;border-radius:10px;border:1px solid var(--bd);background:transparent;color:var(--tx);font:inherit}
+.tab.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.card{border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2,.card h3{margin:0 0 10px}
+.btn{width:100%;padding:12px;border:0;border-radius:10px;background:var(--ac);color:#fff;font:inherit;font-size:16px}
+.btn:disabled,.off{background:var(--off);color:var(--tx)}
+.sm{padding:8px 16px;border:0;border-radius:10px;background:var(--ac);color:#fff;font:inherit}
+.sm:disabled{background:var(--off);color:var(--tx)}
+.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0}
+input,textarea{width:100%;padding:10px;margin-bottom:8px;border-radius:8px;border:1px solid var(--bd);background:transparent;color:var(--tx);font:inherit}
+.ref{word-break:break-all;font-size:13px;display:block;margin-bottom:8px}
+.hide{display:none}
+small{opacity:.7}
+</style>
+</head>
+<body>
+<div class="hd"><span id="name">👋 Guest</span><span class="pts" id="pts">💰 0 pts</span></div>
+<div class="tabs">
+  <button class="tab on" id="tEarn">🚀 Earn</button>
+  <button class="tab" id="tPage">📄 My Page</button>
+</div>
+
+<div id="earn">
+  <div class="card"><h3>⛏ Mining</h3><button class="btn" id="claim"></button></div>
+  <div class="card"><h3>📋 Tasks</h3><div id="tasks"></div></div>
+  <div class="card"><h3>👥 Referral</h3><span class="ref" id="ref"></span><button class="btn" id="copy">Copy link</button></div>
+</div>
+
+<div id="page" class="hide">
+  <div class="card" id="view">
+    <h2 id="vTitle"></h2><p id="vBio"></p>
+    <button class="btn" id="vLink">Open link</button>
+    <button class="btn off" id="edit" style="margin-top:8px">✏️ Edit page</button>
+  </div>
+  <div class="card hide" id="form">
+    <input id="fTitle" placeholder="Title">
+    <textarea id="fBio" rows="4" placeholder="Bio"></textarea>
+    <input id="fLink" placeholder="Link (https://...)">
+    <button class="btn" id="save">Save</button>
+  </div>
+</div>
+
+<script>
+// ====== YAHAN APNI DETAILS BADLO ======
+var BOT_USERNAME = "YourBotUsername";   // bina @ ke
+var CLAIM_GAP = 4 * 60 * 60 * 1000;     // 4 ghante
+var CLAIM_REWARD = 100;
+var TASKS = [
+  { id: 1, title: "Hamara channel join karo", url: "https://t.me/yourchannel", reward: 300 },
+  { id: 2, title: "Sponsor page dekho", url: "https://example.com", reward: 150 }
+];
+// =======================================
+
+var tg = window.Telegram && window.Telegram.WebApp;
+var $ = function (s) { return document.querySelector(s); };
+function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+var pts = load("points", 0), last = load("lastClaim", 0), done = load("done", {});
+var page = load("page", { title: "Mera Page", bio: "Yahan apne baare me likho.", link: "" });
+var user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+if (tg) { tg.ready(); tg.expand(); }
+if (user) $("#name").textContent = "👋 " + user.first_name;
+$("#ref").textContent = "https://t.me/" + BOT_USERNAME + "?start=" + (user ? user.id : "demo");
+
+function show(t) {
+  $("#earn").classList.toggle("hide", t !== "earn");
+  $("#page").classList.toggle("hide", t !== "page");
+  $("#tEarn").classList.toggle("on", t === "earn");
+  $("#tPage").classList.toggle("on", t === "page");
+}
+$("#tEarn").onclick = function () { show("earn"); };
+$("#tPage").onclick = function () { show("page"); };
+if (new URLSearchParams(location.search).get("tab") === "page") show("page");
+
+function fmt(ms) {
+  var s = Math.ceil(ms / 1000), p = function (n) { return String(n).padStart(2, "0"); };
+  return p(Math.floor(s / 3600)) + ":" + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
+}
+function render() {
+  $("#pts").textContent = "💰 " + pts + " pts";
+  var w = Math.max(0, last + CLAIM_GAP - Date.now());
+  var c = $("#claim"); c.disabled = w > 0;
+  c.textContent = w > 0 ? "Next claim: " + fmt(w) : "Claim +" + CLAIM_REWARD;
+  var h = "";
+  TASKS.forEach(function (t) {
+    h += '<div class="row"><div>' + t.title + '<br><small>+' + t.reward + ' pts</small></div>' +
+         '<button class="sm" data-id="' + t.id + '"' + (done[t.id] ? " disabled" : "") + '>' +
+         (done[t.id] ? "Done ✅" : "Start") + '</button></div>';
+  });
+  var box = $("#tasks"); if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
+}
+$("#claim").onclick = function () {
+  if (Date.now() < last + CLAIM_GAP) return;
+  pts += CLAIM_REWARD; last = Date.now(); save("points", pts); save("lastClaim", last); render();
+};
+$("#tasks").onclick = function (e) {
+  var id = e.target.dataset && e.target.dataset.id; if (!id || done[id]) return;
+  var t = TASKS.filter(function (x) { return x.id == id; })[0];
+  if (tg) { if (t.url.indexOf("t.me/") > -1) tg.openTelegramLink(t.url); else tg.openLink(t.url); }
+  else window.open(t.url, "_blank");
+  done[id] = true; pts += t.reward; save("done", done); save("points", pts); render();
+};
+$("#copy").onclick = function () {
+  var b = this;
+  try { navigator.clipboard.writeText($("#ref").textContent); } catch (e) {}
+  b.textContent = "Copy ho gaya ✅"; setTimeout(function () { b.textContent = "Copy link"; }, 1500);
+};
+
+function pv() {
+  $("#vTitle").textContent = page.title; $("#vBio").textContent = page.bio;
+  $("#vLink").classList.toggle("hide", !page.link);
+}
+$("#vLink").onclick = function () { if (tg) tg.openLink(page.link); else window.open(page.link, "_blank"); };
+$("#edit").onclick = function () {
+  $("#fTitle").value = page.title; $("#fBio").value = page.bio; $("#fLink").value = page.link;
+  $("#view").classList.add("hide"); $("#form").classList.remove("hide");
+};
+$("#save").onclick = function () {
+  page = { title: $("#fTitle").value || "Mera Page", bio: $("#fBio").value, link: $("#fLink").value };
+  save("page", page); pv(); $("#form").classList.add("hide"); $("#view").classList.remove("hide");
+};
+pv(); render(); setInterval(render, 1000);
+</script>
+</body>
 </html>
