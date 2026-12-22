@@ -13,8 +13,210 @@
 </html> -->
 
 
-
 <!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Tap Miner</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--g:#19e3a0;--bg:#07131a;--card:#0e2230;--bd:#17384a;--tx:#eaf6f2;--mut:#7d9aa6}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:radial-gradient(circle at 50% 25%,#0b2f2c,var(--bg) 62%);color:var(--tx);font-family:system-ui,sans-serif;min-height:100vh;padding:14px 14px 90px;user-select:none}
+.hide{display:none}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.user{font-weight:700}.user small{display:block;color:var(--mut);font-weight:400}
+.bal{text-align:center;font-size:34px;font-weight:800;margin:10px 0 2px}
+.bal span{color:var(--g)}
+.sub{text-align:center;color:var(--mut);font-size:13px}
+.coinwrap{display:grid;place-items:center;margin:18px 0}
+.coin{width:220px;height:220px;border-radius:50%;border:10px solid #10303a;background:radial-gradient(circle at 35% 30%,#5dffc9,var(--g) 55%,#0aa377);box-shadow:0 0 50px #19e3a055;font-size:90px;display:grid;place-items:center;transition:transform .08s;cursor:pointer}
+.coin:active{transform:scale(.95)}
+.pill{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;text-align:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.bar{height:8px;border-radius:6px;background:#12303c;margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--g)}
+.btn{width:100%;padding:13px;border:0;border-radius:12px;background:var(--g);color:#032;font:inherit;font-weight:700;font-size:16px}
+.btn:disabled{background:#1d3a47;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:10px}
+h2{text-align:center;margin:6px 0 14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sm{padding:8px 16px;border:0;border-radius:10px;background:var(--g);color:#032;font:inherit;font-weight:700}
+.sm:disabled{background:#1d3a47;color:var(--mut)}
+.mut{color:var(--mut);font-size:13px}
+.ref{word-break:break-all;font-size:13px;margin:8px 0}
+.big{font-size:30px;font-weight:800;color:var(--g)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0a1b24;border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:8px 0;font:inherit;font-size:12px}
+nav button.on{color:var(--g);font-weight:700}
+.fl{position:fixed;pointer-events:none;font-weight:800;color:var(--g);font-size:26px;animation:up .7s ease-out forwards}
+@keyframes up{to{transform:translateY(-70px);opacity:0}}
+</style>
+</head>
+<body>
+
+<div class="top"><div class="user"><span id="uname">Guest</span><small>Mine. Earn. Grow.</small></div></div>
+
+<!-- TAP -->
+<section id="tap">
+  <div class="bal"><span id="pts">0</span> Points</div>
+  <div class="sub">Virtual points for fun. Not real money or crypto.</div>
+  <div class="coinwrap"><div class="coin" id="coin">⛏</div></div>
+  <div class="grid">
+    <div class="pill">⚡ <b id="en">0</b>/<span id="maxen"></span></div>
+    <button class="pill" id="daily" style="color:var(--tx);font:inherit"></button>
+  </div>
+  <div class="bar"><i id="enbar"></i></div>
+</section>
+
+<!-- TASKS -->
+<section id="task" class="hide">
+  <h2>TASKS</h2>
+  <div id="tasks"></div>
+  <div class="mut" style="text-align:center">Complete tasks to earn points.</div>
+</section>
+
+<!-- REFER -->
+<section id="refer" class="hide">
+  <h2>REFER</h2>
+  <div class="card"><div class="mut">Per invite</div><div class="big"><span id="refbonus"></span> Points</div></div>
+  <div class="card">
+    <div class="mut">YOUR REFERRAL LINK</div>
+    <div class="ref" id="ref"></div>
+    <div class="grid">
+      <button class="btn" id="copy">Copy Link</button>
+      <button class="btn" id="share">Share</button>
+    </div>
+  </div>
+  <div class="card mut">Referral bonuses are credited by the server once a friend joins. Connect a backend to enable this.</div>
+</section>
+
+<!-- WALLET -->
+<section id="wallet" class="hide">
+  <h2>WALLET</h2>
+  <div class="card" style="text-align:center">
+    <div class="mut">TOTAL BALANCE</div>
+    <div class="big" id="wpts">0</div><div>Points</div>
+  </div>
+  <button class="btn" disabled>Withdraw (not available)</button>
+  <div class="mut" style="text-align:center;margin-top:10px">Points are virtual and cannot be withdrawn.</div>
+</section>
+
+<nav>
+  <button data-t="refer">👥<br>Refer</button>
+  <button data-t="task">✅<br>Task</button>
+  <button data-t="tap" class="on">⛏<br>Tap</button>
+  <button data-t="wallet">💼<br>Wallet</button>
+</nav>
+
+<script>
+// ===== CONFIG: edit these =====
+var BOT_USERNAME = "YourBotUsername";   // without @
+var MAX_ENERGY = 1000;
+var PER_TAP = 1;
+var DAILY_GAP = 24 * 60 * 60 * 1000;    // 24 hours
+var DAILY_REWARD = 500;
+var REF_BONUS = 100;
+var TASKS = [
+  { id: 1, title: "Join our channel", sub: "@yourchannel", url: "https://t.me/yourchannel", reward: 25 },
+  { id: 2, title: "Visit sponsor page", sub: "Sponsor", url: "https://example.com", reward: 20 },
+  { id: 3, title: "Follow us on X", sub: "@yourhandle", url: "https://x.com/yourhandle", reward: 10 }
+];
+// ==============================
+
+var tg = window.Telegram && window.Telegram.WebApp;
+var $ = function (s) { return document.querySelector(s); };
+function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+var S = load("state", { pts: 0, energy: MAX_ENERGY, done: {}, daily: 0 });
+function persist() { save("state", S); }
+
+if (tg) { tg.ready(); tg.expand(); }
+var user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+if (user) $("#uname").textContent = user.first_name;
+var refLink = "https://t.me/" + BOT_USERNAME + "?start=" + (user ? user.id : "demo");
+$("#ref").textContent = refLink;
+$("#refbonus").textContent = REF_BONUS;
+$("#maxen").textContent = MAX_ENERGY;
+
+// Tabs
+document.querySelectorAll("nav button").forEach(function (b) {
+  b.onclick = function () {
+    ["tap", "task", "refer", "wallet"].forEach(function (t) { $("#" + t).classList.toggle("hide", t !== b.dataset.t); });
+    document.querySelectorAll("nav button").forEach(function (x) { x.classList.toggle("on", x === b); });
+  };
+});
+var qt = new URLSearchParams(location.search).get("tab");
+if (qt) { var qb = document.querySelector('nav button[data-t="' + qt + '"]'); if (qb) qb.click(); }
+
+// Tap
+$("#coin").onclick = function (e) {
+  if (S.energy < PER_TAP) return;
+  S.energy -= PER_TAP; S.pts += PER_TAP; persist();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+  var f = document.createElement("div");
+  f.className = "fl"; f.textContent = "+" + PER_TAP;
+  f.style.left = (e.clientX - 10) + "px"; f.style.top = (e.clientY - 30) + "px";
+  document.body.appendChild(f); setTimeout(function () { f.remove(); }, 700);
+  render();
+};
+
+// Energy regen: +1 per second
+setInterval(function () { if (S.energy < MAX_ENERGY) { S.energy++; persist(); } render(); }, 1000);
+
+// Daily reward
+$("#daily").onclick = function () {
+  if (Date.now() < S.daily + DAILY_GAP) return;
+  S.pts += DAILY_REWARD; S.daily = Date.now(); persist(); render();
+};
+
+// Tasks (NOTE: no real verification here; verify on a server before paying sponsors)
+$("#tasks").onclick = function (e) {
+  var id = e.target.dataset && e.target.dataset.id; if (!id || S.done[id]) return;
+  var t = TASKS.filter(function (x) { return x.id == id; })[0];
+  if (tg) { if (t.url.indexOf("t.me/") > -1) tg.openTelegramLink(t.url); else tg.openLink(t.url); }
+  else window.open(t.url, "_blank");
+  S.done[id] = true; S.pts += t.reward; persist(); render();
+};
+
+// Referral
+$("#copy").onclick = function () {
+  var b = this; try { navigator.clipboard.writeText(refLink); } catch (e) {}
+  b.textContent = "Copied ✅"; setTimeout(function () { b.textContent = "Copy Link"; }, 1500);
+};
+$("#share").onclick = function () {
+  var u = "https://t.me/share/url?url=" + encodeURIComponent(refLink) + "&text=" + encodeURIComponent("Join me and start mining!");
+  if (tg) tg.openTelegramLink(u); else window.open(u, "_blank");
+};
+
+function fmt(ms) {
+  var s = Math.ceil(ms / 1000), p = function (n) { return String(n).padStart(2, "0"); };
+  return p(Math.floor(s / 3600)) + ":" + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
+}
+function render() {
+  var n = S.pts.toLocaleString();
+  $("#pts").textContent = n; $("#wpts").textContent = n;
+  $("#en").textContent = S.energy;
+  $("#enbar").style.width = (S.energy / MAX_ENERGY * 100) + "%";
+  var w = Math.max(0, S.daily + DAILY_GAP - Date.now());
+  $("#daily").textContent = w > 0 ? "⏳ " + fmt(w) : "🎁 Daily +" + DAILY_REWARD;
+  var h = "";
+  TASKS.forEach(function (t) {
+    h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + t.sub + ' · +' + t.reward + ' pts</div></div>' +
+         '<button class="sm" data-id="' + t.id + '"' + (S.done[t.id] ? " disabled" : "") + '>' + (S.done[t.id] ? "Done ✓" : "Start") + '</button></div>';
+  });
+  var box = $("#tasks"); if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
+}
+render();
+</script>
+</body>
+</html>
+
+
+
+<!-- <!doctype html>
 <html lang="hi">
 <head>
 <meta charset="UTF-8">
@@ -153,4 +355,4 @@ $("#save").onclick = function () {
 pv(); render(); setInterval(render, 1000);
 </script>
 </body>
-</html>
+</html> -->
