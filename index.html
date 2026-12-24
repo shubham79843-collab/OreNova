@@ -12,6 +12,7 @@
   </body>
 </html> -->
 
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -62,6 +63,7 @@ nav button.on{color:var(--g);font-weight:700}
 .day.on{border-color:var(--g);box-shadow:0 0 12px #19e3a055}
 .day.got{opacity:.55}
 .day.big{grid-column:span 2}
+#toast{position:fixed;left:16px;right:16px;bottom:84px;background:var(--card);border:1px solid var(--g);padding:10px 14px;border-radius:12px;text-align:center;z-index:60}
 .fl{position:fixed;pointer-events:none;font-weight:800;font-size:28px;text-shadow:0 0 10px currentColor,0 2px 4px rgba(0,0,0,.6);animation:up .7s ease-out forwards}
 @keyframes up{to{transform:translateY(-70px);opacity:0}}
 </style>
@@ -102,7 +104,7 @@ nav button.on{color:var(--g);font-weight:700}
       <button class="btn" id="share">Share</button>
     </div>
   </div>
-  <div class="card mut">Referral bonuses are credited by the server once a friend joins. Connect a backend to enable this.</div>
+  <div class="card"><div class="mut">Friends who joined with your link</div><div class="big" id="refcount">0</div></div>
 </section>
 
 <!-- WALLET -->
@@ -126,6 +128,8 @@ nav button.on{color:var(--g);font-weight:700}
   </div>
 </div>
 
+<div id="toast" class="hide"></div>
+
 <nav>
   <button data-t="refer">👥<br>Refer</button>
   <button data-t="task">✅<br>Task</button>
@@ -135,43 +139,58 @@ nav button.on{color:var(--g);font-weight:700}
 
 <script>
 // ===== CONFIG: edit these =====
-var BOT_USERNAME = "OreNovaMiningBot";   // without @
-var MAX_ENERGY = 2000;
-var REFILL_GAP = 20 * 60 * 60 * 1000;   // energy refills fully 20 hours after the first tap
-var PER_TAP = 1;
-var DAILY_GAP = 24 * 60 * 60 * 1000;    // 24 hours
-var DAILY_REWARDS = [20, 50, 75, 100, 150, 200, 500];   // reward for day 1..7 of the cycle
-var REF_BONUS = 100;
-var TAP_COLORS = ["#ff5f6d", "#ffc371", "#ffe66d", "#19e3a0", "#4dc9ff", "#a78bfa", "#ff7ae0", "#ff9f43"];   // +1 pops up in a random color
-// var TAP_COLORS = ["#ff5f6d", "#ffc371", "#ffe66d", "#19e3a0", "#4dc9ff", "#a78bfa", "#ff7ae0", "#ff9f43"];
-var TASKS = [
-  { id: 1, title: "Join our channel", sub: "@OrenovaMiningUpdates", url: "https://t.me/OrenovaMiningUpdates", reward: 25 },
-  { id: 2, title: "Visit sponsor page", sub: "Sponsor", url: "https://example.com", reward: 20 },
-  { id: 3, title: "Follow us on X", sub: "@OrenovaMining", url: "https://x.com/OrenovaMining/status/2135784803211649300?a=Dx_YsVW4UdhTcgWBQVU&s=20", reward: 10 }
-];
+var API = "https://orenova-api.YOUR-SUBDOMAIN.workers.dev";   // your Cloudflare Worker URL
+var BOT_USERNAME = "OreNovaMiningBot";                        // without @
+var TAP_COLORS = ["#ff5f6d", "#ffc371", "#ffe66d", "#19e3a0", "#4dc9ff", "#a78bfa", "#ff7ae0", "#ff9f43"];
 // ==============================
 
 var tg = window.Telegram && window.Telegram.WebApp;
 var $ = function (s) { return document.querySelector(s); };
-function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
-function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-
-var S = load("state", { pts: 0, energy: MAX_ENERGY, done: {}, daily: 0, refillAt: 0, streak: 0 });
-if (S.energy > MAX_ENERGY) S.energy = MAX_ENERGY;
-if (S.refillAt === undefined) S.refillAt = 0;
-if (S.streak === undefined) S.streak = 0;
-if (S.energy < MAX_ENERGY && !S.refillAt) S.refillAt = Date.now() + REFILL_GAP;
-function persist() { save("state", S); }
+var PER_TAP = 1;
+var CFG = { maxEnergy: 2000, refillGap: 72000000, dailyGap: 86400000, dailyRewards: [20, 50, 75, 100, 150, 200, 500], refBonus: 100 };
+var S = { pts: 0, energy: 2000, refillAt: 0, daily: 0, streak: 0, referrals: 0 };
+var TASKS = [], pending = 0, ready = false;
 
 if (tg) { tg.ready(); tg.expand(); }
 var user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
 if (user) $("#uname").textContent = user.first_name;
 var refLink = "https://t.me/" + BOT_USERNAME + "?start=" + (user ? user.id : "demo");
 $("#ref").textContent = refLink;
-$("#refbonus").textContent = REF_BONUS;
-$("#maxen").textContent = MAX_ENERGY;
 
-// Tabs
+// ---- helpers ----
+function toast(m) {
+  var t = $("#toast"); t.textContent = m; t.classList.remove("hide");
+  clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.add("hide"); }, 2500);
+}
+function api(path, body) {
+  return fetch(API + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "tma " + (tg ? tg.initData : "") },
+    body: JSON.stringify(body || {})
+  }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); });
+}
+var ERR = {
+  not_joined: "Join the channel first, then press Claim.",
+  too_early: "Please wait a little and try again.",
+  already: "Already completed.",
+  not_started: "Press Start first.",
+  unauthorized: "Please open this app from Telegram."
+};
+function fail(e) { toast(ERR[e && e.error] || "Network error. Try again."); }
+function fmt(ms) {
+  var s = Math.ceil(ms / 1000), p = function (n) { return String(n).padStart(2, "0"); };
+  return p(Math.floor(s / 3600)) + ":" + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
+}
+
+// ---- load data from the server ----
+var refParam = new URLSearchParams(location.search).get("ref");
+api("/api/init", { ref: refParam }).then(function (j) {
+  var u = j.user;
+  S.pts = u.pts; S.energy = u.energy; S.refillAt = u.refillAt; S.daily = u.daily; S.streak = u.streak; S.referrals = u.referrals;
+  TASKS = j.tasks; CFG = j.config; ready = true; render();
+}).catch(fail);
+
+// ---- tabs ----
 document.querySelectorAll("nav button").forEach(function (b) {
   b.onclick = function () {
     ["tap", "task", "refer", "wallet"].forEach(function (t) { $("#" + t).classList.toggle("hide", t !== b.dataset.t); });
@@ -181,65 +200,80 @@ document.querySelectorAll("nav button").forEach(function (b) {
 var qt = new URLSearchParams(location.search).get("tab");
 if (qt) { var qb = document.querySelector('nav button[data-t="' + qt + '"]'); if (qb) qb.click(); }
 
-// Tap
+// ---- tap (sent to the server in batches) ----
 $("#coin").onclick = function (e) {
-  if (S.energy < PER_TAP) return;
-  S.energy -= PER_TAP; S.pts += PER_TAP;
-  if (!S.refillAt) S.refillAt = Date.now() + REFILL_GAP;   // start the 20h refill timer on first use
-  persist();
+  if (!ready || S.energy < PER_TAP) return;
+  S.energy -= PER_TAP; S.pts += PER_TAP; pending += PER_TAP;
+  if (!S.refillAt) S.refillAt = Date.now() + CFG.refillGap;
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
   var f = document.createElement("div");
   f.className = "fl"; f.textContent = "+" + PER_TAP;
   f.style.color = TAP_COLORS[Math.floor(Math.random() * TAP_COLORS.length)];
   f.style.left = (e.clientX - 10) + "px"; f.style.top = (e.clientY - 30) + "px";
   document.body.appendChild(f); setTimeout(function () { f.remove(); }, 700);
+  if (pending >= 20) flush();
   render();
 };
+function flush() {
+  if (!pending) return;
+  var n = pending; pending = 0;
+  api("/api/tap", { n: n }).then(function (r) {
+    S.pts = r.pts + pending; S.energy = Math.max(0, r.energy - pending); S.refillAt = r.refillAt; render();
+  }).catch(function () { pending += n; });
+}
+setInterval(flush, 2000);
+document.addEventListener("visibilitychange", function () { if (document.hidden) flush(); });
 
-// 3D tilt: coin leans toward the point where it is pressed
+// 3D tilt
 var coinEl = $("#coin");
 coinEl.addEventListener("pointerdown", function (e) {
   var r = coinEl.getBoundingClientRect();
-  var x = (e.clientX - r.left) / r.width - 0.5;
-  var y = (e.clientY - r.top) / r.height - 0.5;
+  var x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
   coinEl.style.transform = "rotateX(" + (-y * 28) + "deg) rotateY(" + (x * 28) + "deg) scale(.94)";
 });
 ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) {
   coinEl.addEventListener(ev, function () { coinEl.style.transform = ""; });
 });
 
-// Energy refill: becomes full when the 20h timer ends
+// energy refill timer
 setInterval(function () {
-  if (S.refillAt && Date.now() >= S.refillAt) { S.energy = MAX_ENERGY; S.refillAt = 0; persist(); }
+  if (S.refillAt && Date.now() >= S.refillAt) { S.energy = CFG.maxEnergy; S.refillAt = 0; }
   render();
 }, 1000);
 
-// Daily reward popup (7-day cycle)
+// ---- daily reward popup ----
 function syncStreak() {
   var now = Date.now();
-  if (S.daily && now - S.daily > 2 * DAILY_GAP) S.streak = 0;       // missed a day: restart
-  if (S.streak >= 7 && now >= S.daily + DAILY_GAP) S.streak = 0;    // cycle finished: restart
+  if (S.daily && now - S.daily > 2 * CFG.dailyGap) S.streak = 0;
+  if (S.streak >= 7 && now >= S.daily + CFG.dailyGap) S.streak = 0;
 }
 $("#daily").onclick = function () { $("#popup").classList.remove("hide"); render(); };
 $("#pclose").onclick = function () { $("#popup").classList.add("hide"); };
 $("#popup").onclick = function (e) { if (e.target === this) this.classList.add("hide"); };
 $("#pclaim").onclick = function () {
   syncStreak();
-  if (Date.now() < S.daily + DAILY_GAP) return;
-  S.pts += DAILY_REWARDS[S.streak];
-  S.streak++; S.daily = Date.now(); persist(); render();
+  if (Date.now() < S.daily + CFG.dailyGap) return;
+  api("/api/daily").then(function (r) {
+    S.pts = r.pts + pending; S.daily = r.daily; S.streak = r.streak; render(); toast("+" + r.reward + " points!");
+  }).catch(fail);
 };
 
-// Tasks (NOTE: no real verification here; verify on a server before paying sponsors)
+// ---- tasks (verified on the server) ----
 $("#tasks").onclick = function (e) {
-  var id = e.target.dataset && e.target.dataset.id; if (!id || S.done[id]) return;
-  var t = TASKS.filter(function (x) { return x.id == id; })[0];
-  if (tg) { if (t.url.indexOf("t.me/") > -1) tg.openTelegramLink(t.url); else tg.openLink(t.url); }
-  else window.open(t.url, "_blank");
-  S.done[id] = true; S.pts += t.reward; persist(); render();
+  var id = e.target.dataset && e.target.dataset.id; if (!id) return;
+  var t = TASKS.filter(function (x) { return x.id == id; })[0]; if (!t || t.claimed) return;
+  if (e.target.dataset.act === "start") {
+    if (tg) { if (t.url.indexOf("t.me/") > -1) tg.openTelegramLink(t.url); else tg.openLink(t.url); }
+    else window.open(t.url, "_blank");
+    api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); render(); }).catch(fail);
+  } else {
+    api("/api/task/claim", { id: t.id }).then(function (r) {
+      t.claimed = 1; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
+    }).catch(fail);
+  }
 };
 
-// Referral
+// ---- referral ----
 $("#copy").onclick = function () {
   var b = this; try { navigator.clipboard.writeText(refLink); } catch (e) {}
   b.textContent = "Copied ✅"; setTimeout(function () { b.textContent = "Copy Link"; }, 1500);
@@ -249,31 +283,33 @@ $("#share").onclick = function () {
   if (tg) tg.openTelegramLink(u); else window.open(u, "_blank");
 };
 
-function fmt(ms) {
-  var s = Math.ceil(ms / 1000), p = function (n) { return String(n).padStart(2, "0"); };
-  return p(Math.floor(s / 3600)) + ":" + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
-}
+// ---- draw the screen ----
 function render() {
   var n = S.pts.toLocaleString();
   $("#pts").textContent = n; $("#wpts").textContent = n;
-  $("#en").textContent = S.energy;
-  $("#enbar").style.width = (S.energy / MAX_ENERGY * 100) + "%";
+  $("#en").textContent = S.energy; $("#maxen").textContent = CFG.maxEnergy;
+  $("#enbar").style.width = (S.energy / CFG.maxEnergy * 100) + "%";
+  $("#refbonus").textContent = CFG.refBonus; $("#refcount").textContent = S.referrals;
   $("#refill").textContent = S.refillAt ? "⏳ Energy full in " + fmt(Math.max(0, S.refillAt - Date.now())) : "⚡ Energy is full";
+
   syncStreak();
-  var w = Math.max(0, S.daily + DAILY_GAP - Date.now());
+  var w = Math.max(0, S.daily + CFG.dailyGap - Date.now());
   $("#daily").textContent = w > 0 ? "⏳ " + fmt(w) : "🎁 Daily Rewards";
   var d = "";
-  DAILY_REWARDS.forEach(function (r, i) {
+  CFG.dailyRewards.forEach(function (r, i) {
     var cls = "day" + (i < S.streak ? " got" : "") + (i === S.streak && w === 0 ? " on" : "") + (i === 6 ? " big" : "");
     d += '<div class="' + cls + '"><small>Day ' + (i + 1) + '</small><b>' + (i < S.streak ? "✓" : "+" + r) + '</b></div>';
   });
   var dbox = $("#days"); if (dbox.dataset.h !== d) { dbox.innerHTML = d; dbox.dataset.h = d; }
   var pc = $("#pclaim"); pc.disabled = w > 0;
-  pc.textContent = w > 0 ? "Next reward in " + fmt(w) : "Claim +" + DAILY_REWARDS[S.streak];
+  pc.textContent = w > 0 ? "Next reward in " + fmt(w) : "Claim +" + CFG.dailyRewards[S.streak];
+
   var h = "";
   TASKS.forEach(function (t) {
-    h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + t.sub + ' · +' + t.reward + ' pts</div></div>' +
-         '<button class="sm" data-id="' + t.id + '"' + (S.done[t.id] ? " disabled" : "") + '>' + (S.done[t.id] ? "Done ✓" : "Start") + '</button></div>';
+    var label = t.claimed ? "Done ✓" : (t.started_at ? "Claim" : "Start");
+    var act = t.started_at ? "claim" : "start";
+    h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + (t.sub || "") + ' · +' + t.reward + ' pts</div></div>' +
+         '<button class="sm" data-id="' + t.id + '" data-act="' + act + '"' + (t.claimed ? " disabled" : "") + '>' + label + '</button></div>';
   });
   var box = $("#tasks"); if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
 }
@@ -281,144 +317,3 @@ render();
 </script>
 </body>
 </html>
-
-<!-- <!doctype html>
-<html lang="hi">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Earn App</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>
-:root{--bg:var(--tg-theme-bg-color,#fff);--tx:var(--tg-theme-text-color,#111);--ac:var(--tg-theme-button-color,#2481cc);--off:#8885;--bd:#8884}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;padding:12px;min-height:100vh}
-.hd{display:flex;justify-content:space-between;font-weight:700;margin-bottom:12px}
-.pts{color:var(--ac)}
-.tabs{display:flex;gap:8px;margin-bottom:12px}
-.tab{flex:1;padding:10px;border-radius:10px;border:1px solid var(--bd);background:transparent;color:var(--tx);font:inherit}
-.tab.on{background:var(--ac);border-color:var(--ac);color:#fff}
-.card{border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
-.card h2,.card h3{margin:0 0 10px}
-.btn{width:100%;padding:12px;border:0;border-radius:10px;background:var(--ac);color:#fff;font:inherit;font-size:16px}
-.btn:disabled,.off{background:var(--off);color:var(--tx)}
-.sm{padding:8px 16px;border:0;border-radius:10px;background:var(--ac);color:#fff;font:inherit}
-.sm:disabled{background:var(--off);color:var(--tx)}
-.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0}
-input,textarea{width:100%;padding:10px;margin-bottom:8px;border-radius:8px;border:1px solid var(--bd);background:transparent;color:var(--tx);font:inherit}
-.ref{word-break:break-all;font-size:13px;display:block;margin-bottom:8px}
-.hide{display:none}
-small{opacity:.7}
-</style>
-</head>
-<body>
-<div class="hd"><span id="name">👋 Guest</span><span class="pts" id="pts">💰 0 pts</span></div>
-<div class="tabs">
-  <button class="tab on" id="tEarn">🚀 Earn</button>
-  <button class="tab" id="tPage">📄 My Page</button>
-</div>
-
-<div id="earn">
-  <div class="card"><h3>⛏ Mining</h3><button class="btn" id="claim"></button></div>
-  <div class="card"><h3>📋 Tasks</h3><div id="tasks"></div></div>
-  <div class="card"><h3>👥 Referral</h3><span class="ref" id="ref"></span><button class="btn" id="copy">Copy link</button></div>
-</div>
-
-<div id="page" class="hide">
-  <div class="card" id="view">
-    <h2 id="vTitle"></h2><p id="vBio"></p>
-    <button class="btn" id="vLink">Open link</button>
-    <button class="btn off" id="edit" style="margin-top:8px">✏️ Edit page</button>
-  </div>
-  <div class="card hide" id="form">
-    <input id="fTitle" placeholder="Title">
-    <textarea id="fBio" rows="4" placeholder="Bio"></textarea>
-    <input id="fLink" placeholder="Link (https://...)">
-    <button class="btn" id="save">Save</button>
-  </div>
-</div>
-
-<script>
-// ====== YAHAN APNI DETAILS BADLO ======
-var BOT_USERNAME = "YourBotUsername";   // bina @ ke
-var CLAIM_GAP = 4 * 60 * 60 * 1000;     // 4 ghante
-var CLAIM_REWARD = 100;
-var TASKS = [
-  { id: 1, title: "Hamara channel join karo", url: "https://t.me/yourchannel", reward: 300 },
-  { id: 2, title: "Sponsor page dekho", url: "https://example.com", reward: 150 }
-];
-// =======================================
-
-var tg = window.Telegram && window.Telegram.WebApp;
-var $ = function (s) { return document.querySelector(s); };
-function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
-function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-
-var pts = load("points", 0), last = load("lastClaim", 0), done = load("done", {});
-var page = load("page", { title: "Mera Page", bio: "Yahan apne baare me likho.", link: "" });
-var user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-if (tg) { tg.ready(); tg.expand(); }
-if (user) $("#name").textContent = "👋 " + user.first_name;
-$("#ref").textContent = "https://t.me/" + BOT_USERNAME + "?start=" + (user ? user.id : "demo");
-
-function show(t) {
-  $("#earn").classList.toggle("hide", t !== "earn");
-  $("#page").classList.toggle("hide", t !== "page");
-  $("#tEarn").classList.toggle("on", t === "earn");
-  $("#tPage").classList.toggle("on", t === "page");
-}
-$("#tEarn").onclick = function () { show("earn"); };
-$("#tPage").onclick = function () { show("page"); };
-if (new URLSearchParams(location.search).get("tab") === "page") show("page");
-
-function fmt(ms) {
-  var s = Math.ceil(ms / 1000), p = function (n) { return String(n).padStart(2, "0"); };
-  return p(Math.floor(s / 3600)) + ":" + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
-}
-function render() {
-  $("#pts").textContent = "💰 " + pts + " pts";
-  var w = Math.max(0, last + CLAIM_GAP - Date.now());
-  var c = $("#claim"); c.disabled = w > 0;
-  c.textContent = w > 0 ? "Next claim: " + fmt(w) : "Claim +" + CLAIM_REWARD;
-  var h = "";
-  TASKS.forEach(function (t) {
-    h += '<div class="row"><div>' + t.title + '<br><small>+' + t.reward + ' pts</small></div>' +
-         '<button class="sm" data-id="' + t.id + '"' + (done[t.id] ? " disabled" : "") + '>' +
-         (done[t.id] ? "Done ✅" : "Start") + '</button></div>';
-  });
-  var box = $("#tasks"); if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
-}
-$("#claim").onclick = function () {
-  if (Date.now() < last + CLAIM_GAP) return;
-  pts += CLAIM_REWARD; last = Date.now(); save("points", pts); save("lastClaim", last); render();
-};
-$("#tasks").onclick = function (e) {
-  var id = e.target.dataset && e.target.dataset.id; if (!id || done[id]) return;
-  var t = TASKS.filter(function (x) { return x.id == id; })[0];
-  if (tg) { if (t.url.indexOf("t.me/") > -1) tg.openTelegramLink(t.url); else tg.openLink(t.url); }
-  else window.open(t.url, "_blank");
-  done[id] = true; pts += t.reward; save("done", done); save("points", pts); render();
-};
-$("#copy").onclick = function () {
-  var b = this;
-  try { navigator.clipboard.writeText($("#ref").textContent); } catch (e) {}
-  b.textContent = "Copy ho gaya ✅"; setTimeout(function () { b.textContent = "Copy link"; }, 1500);
-};
-
-function pv() {
-  $("#vTitle").textContent = page.title; $("#vBio").textContent = page.bio;
-  $("#vLink").classList.toggle("hide", !page.link);
-}
-$("#vLink").onclick = function () { if (tg) tg.openLink(page.link); else window.open(page.link, "_blank"); };
-$("#edit").onclick = function () {
-  $("#fTitle").value = page.title; $("#fBio").value = page.bio; $("#fLink").value = page.link;
-  $("#view").classList.add("hide"); $("#form").classList.remove("hide");
-};
-$("#save").onclick = function () {
-  page = { title: $("#fTitle").value || "Mera Page", bio: $("#fBio").value, link: $("#fLink").value };
-  save("page", page); pv(); $("#form").classList.add("hide"); $("#view").classList.remove("hide");
-};
-pv(); render(); setInterval(render, 1000);
-</script>
-</body>
-</html> -->
