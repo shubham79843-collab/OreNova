@@ -47,6 +47,7 @@ h2{text-align:center;margin:6px 0 14px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .sm{padding:8px 16px;border:0;border-radius:10px;background:var(--g);color:#032;font:inherit;font-weight:700}
 .sm:disabled{background:#1d3a47;color:var(--mut)}
+.sm.alt{background:transparent;border:1px solid var(--g);color:var(--g)}
 .mut{color:var(--mut);font-size:13px}
 .ref{word-break:break-all;font-size:13px;margin:8px 0}
 .big{font-size:30px;font-weight:800;color:var(--g)}
@@ -132,15 +133,15 @@ nav button.on{color:var(--g);font-weight:700}
 <div id="toast" class="hide"></div>
 
 <nav>
-  <button data-t="tap" class="on">⛏<br>Tap</button>
-  <button data-t="task">✅<br>Task</button>
   <button data-t="refer">👥<br>Refer</button>
+  <button data-t="task">✅<br>Task</button>
+  <button data-t="tap" class="on">⛏<br>Tap</button>
   <button data-t="wallet">💼<br>Wallet</button>
 </nav>
 
 <script>
 // ===== CONFIG: edit these =====
-var API = "https://orenova-api.shubham79843.workers.dev";   // your Cloudflare Worker URL
+var API = "https://orenova-api.shubham79843.workers.dev";   // your Cloudflare Worker URL (no / at the end)
 var BOT_USERNAME = "OreNovaMiningBot";                        // without @
 var TAP_COLORS = ["#ff5f6d", "#ffc371", "#ffe66d", "#19e3a0", "#4dc9ff", "#a78bfa", "#ff7ae0", "#ff9f43"];
 // ==============================
@@ -164,7 +165,7 @@ function toast(m) {
   clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.add("hide"); }, 2500);
 }
 function api(path, body) {
-  return fetch(API + path, {
+  return fetch(API.replace(/\/+$/, "") + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "tma " + (tg ? tg.initData : "") },
     body: JSON.stringify(body || {})
@@ -172,9 +173,10 @@ function api(path, body) {
 }
 var ERR = {
   not_joined: "Join the channel first, then press Claim.",
-  too_early: "Please wait a little and try again.",
+  bot_not_admin: "Channel check is not set up yet. Please try again later.",
+  too_early: "Please wait a few seconds after opening the link, then press Claim.",
   already: "Already completed.",
-  not_started: "Press Start first.",
+  not_started: "Press Open first.",
   unauthorized: "Please open this app from Telegram."
 };
 function fail(e) { toast(ERR[e && e.error] || "Network error. Try again."); }
@@ -259,16 +261,21 @@ $("#pclaim").onclick = function () {
   }).catch(fail);
 };
 
-// ---- tasks (verified on the server) ----
+// ---- tasks (verified on the server): Open + Claim ----
+function openLink(u) {
+  if (tg) { if (u.indexOf("t.me/") > -1) tg.openTelegramLink(u); else tg.openLink(u); }
+  else window.open(u, "_blank");
+}
 $("#tasks").onclick = function (e) {
   var id = e.target.dataset && e.target.dataset.id; if (!id) return;
   var t = TASKS.filter(function (x) { return x.id == id; })[0]; if (!t || t.claimed) return;
-  if (e.target.dataset.act === "start") {
-    if (tg) { if (t.url.indexOf("t.me/") > -1) tg.openTelegramLink(t.url); else tg.openLink(t.url); }
-    else window.open(t.url, "_blank");
-    api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); render(); }).catch(fail);
+  if (e.target.dataset.act === "open") {
+    openLink(t.url);
+    api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); }).catch(fail);
   } else {
-    api("/api/task/claim", { id: t.id }).then(function (r) {
+    // Claim works even if the user joined earlier: the start is recorded first if needed
+    var go = t.started_at ? Promise.resolve() : api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); });
+    go.then(function () { return api("/api/task/claim", { id: t.id }); }).then(function (r) {
       t.claimed = 1; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
     }).catch(fail);
   }
@@ -307,10 +314,12 @@ function render() {
 
   var h = "";
   TASKS.forEach(function (t) {
-    var label = t.claimed ? "Done ✓" : (t.started_at ? "Claim" : "Start");
-    var act = t.started_at ? "claim" : "start";
+    var btns = t.claimed
+      ? '<button class="sm" disabled>Done ✓</button>'
+      : '<button class="sm alt" data-id="' + t.id + '" data-act="open">Open</button>' +
+        '<button class="sm" data-id="' + t.id + '" data-act="claim">Claim</button>';
     h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + (t.sub || "") + ' · +' + t.reward + ' pts</div></div>' +
-         '<button class="sm" data-id="' + t.id + '" data-act="' + act + '"' + (t.claimed ? " disabled" : "") + '>' + label + '</button></div>';
+         '<div style="display:flex;gap:6px">' + btns + '</div></div>';
   });
   var box = $("#tasks"); if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
 }
