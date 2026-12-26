@@ -14,7 +14,7 @@
 
 
 
-<!doctype html>
++<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -271,7 +271,7 @@ $("#tasks").onclick = function (e) {
   var t = TASKS.filter(function (x) { return x.id == id; })[0]; if (!t || t.claimed) return;
   if (e.target.dataset.act === "open") {
     openLink(t.url);
-    api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); }).catch(fail);
+    api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); render(); toast("Complete the task, then press Claim."); }).catch(fail);
   } else {
     // Claim works even if the user joined earlier: the start is recorded first if needed
     var go = t.started_at ? Promise.resolve() : api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); });
@@ -314,10 +314,10 @@ function render() {
 
   var h = "";
   TASKS.forEach(function (t) {
-    var btns = t.claimed
-      ? '<button class="sm" disabled>Done ✓</button>'
-      : '<button class="sm alt" data-id="' + t.id + '" data-act="open">Open</button>' +
-        '<button class="sm" data-id="' + t.id + '" data-act="claim">Claim</button>';
+    // Flow: Open  ->  Open + Claim  ->  Done
+    var openBtn = '<button class="sm' + (t.started_at ? ' alt' : '') + '" data-id="' + t.id + '" data-act="open">Open</button>';
+    var claimBtn = '<button class="sm" data-id="' + t.id + '" data-act="claim">Claim</button>';
+    var btns = t.claimed ? '<button class="sm" disabled>Done ✓</button>' : (t.started_at ? openBtn + claimBtn : openBtn);
     h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + (t.sub || "") + ' · +' + t.reward + ' pts</div></div>' +
          '<div style="display:flex;gap:6px">' + btns + '</div></div>';
   });
@@ -326,4 +326,4 @@ function render() {
 render();
 </script>
 </body>
-</html>
+</html>+
