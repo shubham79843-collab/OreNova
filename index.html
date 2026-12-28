@@ -14,6 +14,21 @@
 
 
 
+<!-- 
+अगर जोड़ने में दिक्कत आए (CLOUDFARE me workers&pages me orenova-api me settings me runtime variable and secrates RAKH KE EDIT CODE KAR KE YE SETTINGS KARNA HAI)
+
+ALLOWED_ORIGIN को कोड में सीधे भी रखा जा सकता है। Edit code खोलकर यह लाइन ढूँढिए:
+
+js
+"Access-Control-Allow-Origin": env.ALLOWED_ORIGIN,
+
+और इसे ऐसे बदलिए:
+
+js
+"Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "https://shubham79843-collab.github.io",
+
+फिर Deploy दबाइए। BOT_TOKEN को कोड में न लिखें, उसे Secret के रूप में ही जोड़ना सुरक्षित है। -->
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -21,6 +36,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Tap Miner</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://sad.adsgram.ai/js/sad.min.js"></script>
 <style>
 :root{--g:#19e3a0;--bg:#07131a;--card:#0e2230;--bd:#17384a;--tx:#eaf6f2;--mut:#7d9aa6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -47,7 +63,6 @@ h2{text-align:center;margin:6px 0 14px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .sm{padding:8px 16px;border:0;border-radius:10px;background:var(--g);color:#032;font:inherit;font-weight:700}
 .sm:disabled{background:#1d3a47;color:var(--mut)}
-.sm.alt{background:transparent;border:1px solid var(--g);color:var(--g)}
 .mut{color:var(--mut);font-size:13px}
 .ref{word-break:break-all;font-size:13px;margin:8px 0}
 .big{font-size:30px;font-weight:800;color:var(--g)}
@@ -90,6 +105,7 @@ nav button.on{color:var(--g);font-weight:700}
 <!-- TASKS -->
 <section id="task" class="hide">
   <h2>TASKS</h2>
+  <div id="adbox"></div>
   <div id="tasks"></div>
   <div class="mut" style="text-align:center">Complete tasks to earn points.</div>
 </section>
@@ -133,17 +149,18 @@ nav button.on{color:var(--g);font-weight:700}
 <div id="toast" class="hide"></div>
 
 <nav>
-  <button data-t="refer">👥<br>Refer</button>
-  <button data-t="task">✅<br>Task</button>
   <button data-t="tap" class="on">⛏<br>Tap</button>
+  <button data-t="task">✅<br>Task</button>
+  <button data-t="refer">👥<br>Refer</button>
   <button data-t="wallet">💼<br>Wallet</button>
 </nav>
 
 <script>
 // ===== CONFIG: edit these =====
-var API = "https://orenova-api.shubham79843.workers.dev";   // your Cloudflare Worker URL (no / at the end)
+var API = "https://orenova-api.shubham79843.workers.dev";   // your Cloudflare Worker URL
 var BOT_USERNAME = "OreNovaMiningBot";                        // without @
 var TAP_COLORS = ["#ff5f6d", "#ffc371", "#ffe66d", "#19e3a0", "#4dc9ff", "#a78bfa", "#ff7ae0", "#ff9f43"];
+var AD_BLOCK_ID = "YOUR_BLOCK_ID";                            // AdsGram Reward block ID
 // ==============================
 
 var tg = window.Telegram && window.Telegram.WebApp;
@@ -152,6 +169,7 @@ var PER_TAP = 1;
 var CFG = { maxEnergy: 2000, refillGap: 72000000, dailyGap: 86400000, dailyRewards: [20, 50, 75, 100, 150, 200, 500], refBonus: 100 };
 var S = { pts: 0, energy: 2000, refillAt: 0, daily: 0, streak: 0, referrals: 0 };
 var TASKS = [], pending = 0, ready = false;
+var AD = null, adBusy = false, adUnpaid = false, adController = null;
 
 if (tg) { tg.ready(); tg.expand(); }
 var user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
@@ -165,7 +183,7 @@ function toast(m) {
   clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.add("hide"); }, 2500);
 }
 function api(path, body) {
-  return fetch(API.replace(/\/+$/, "") + path, {
+  return fetch(API + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "tma " + (tg ? tg.initData : "") },
     body: JSON.stringify(body || {})
@@ -173,10 +191,10 @@ function api(path, body) {
 }
 var ERR = {
   not_joined: "Join the channel first, then press Claim.",
-  bot_not_admin: "Channel check is not set up yet. Please try again later.",
-  too_early: "Please wait a few seconds after opening the link, then press Claim.",
+  too_early: "Please wait a little and try again.",
   already: "Already completed.",
-  not_started: "Press Open first.",
+  not_started: "Press Start first.",
+  ad_limit: "Ad limit reached or too soon. Try later.",
   unauthorized: "Please open this app from Telegram."
 };
 function fail(e) { toast(ERR[e && e.error] || "Network error. Try again."); }
@@ -190,7 +208,7 @@ var refParam = new URLSearchParams(location.search).get("ref");
 api("/api/init", { ref: refParam }).then(function (j) {
   var u = j.user;
   S.pts = u.pts; S.energy = u.energy; S.refillAt = u.refillAt; S.daily = u.daily; S.streak = u.streak; S.referrals = u.referrals;
-  TASKS = j.tasks; CFG = j.config; ready = true; render();
+  TASKS = j.tasks; CFG = j.config; AD = j.ad; ready = true; render();
 }).catch(fail);
 
 // ---- tabs ----
@@ -261,24 +279,39 @@ $("#pclaim").onclick = function () {
   }).catch(fail);
 };
 
-// ---- tasks (verified on the server): Open + Claim ----
-function openLink(u) {
-  if (tg) { if (u.indexOf("t.me/") > -1) tg.openTelegramLink(u); else tg.openLink(u); }
-  else window.open(u, "_blank");
-}
+// ---- tasks (verified on the server) ----
 $("#tasks").onclick = function (e) {
   var id = e.target.dataset && e.target.dataset.id; if (!id) return;
   var t = TASKS.filter(function (x) { return x.id == id; })[0]; if (!t || t.claimed) return;
-  if (e.target.dataset.act === "open") {
-    openLink(t.url);
-    api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); render(); toast("Complete the task, then press Claim."); }).catch(fail);
+  if (e.target.dataset.act === "start") {
+    if (tg) { if (t.url.indexOf("t.me/") > -1) tg.openTelegramLink(t.url); else tg.openLink(t.url); }
+    else window.open(t.url, "_blank");
+    api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); render(); }).catch(fail);
   } else {
-    // Claim works even if the user joined earlier: the start is recorded first if needed
-    var go = t.started_at ? Promise.resolve() : api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); });
-    go.then(function () { return api("/api/task/claim", { id: t.id }); }).then(function (r) {
+    api("/api/task/claim", { id: t.id }).then(function (r) {
       t.claimed = 1; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
     }).catch(fail);
   }
+};
+
+// ---- rewarded ad ----
+function claimAd() {
+  return api("/api/ad/claim").then(function (r) {
+    adUnpaid = false; AD.used = r.used; S.pts = r.pts + pending; toast("+" + AD.reward + " points!");
+  }).catch(function (e) {
+    adUnpaid = !(e && e.error); fail(e);   // network error: retry without a new ad
+  });
+}
+$("#adbox").onclick = function (e) {
+  if (e.target.tagName !== "BUTTON" || adBusy || !AD) return;
+  if (!adController) {
+    if (!window.Adsgram || AD_BLOCK_ID === "YOUR_BLOCK_ID") { toast("Ads are not available yet."); return; }
+    adController = window.Adsgram.init({ blockId: AD_BLOCK_ID });
+  }
+  adBusy = true; render();
+  var watched = adUnpaid ? Promise.resolve() : adController.show();
+  watched.then(claimAd, function () { toast("Ad not completed or not available."); })
+    .then(function () { adBusy = false; render(); });
 };
 
 // ---- referral ----
@@ -314,13 +347,18 @@ function render() {
 
   var h = "";
   TASKS.forEach(function (t) {
-    // Flow: Open  ->  Open + Claim  ->  Done
-    var openBtn = '<button class="sm' + (t.started_at ? ' alt' : '') + '" data-id="' + t.id + '" data-act="open">Open</button>';
-    var claimBtn = '<button class="sm" data-id="' + t.id + '" data-act="claim">Claim</button>';
-    var btns = t.claimed ? '<button class="sm" disabled>Done ✓</button>' : (t.started_at ? openBtn + claimBtn : openBtn);
+    var label = t.claimed ? "Done ✓" : (t.started_at ? "Claim" : "Start");
+    var act = t.started_at ? "claim" : "start";
     h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + (t.sub || "") + ' · +' + t.reward + ' pts</div></div>' +
-         '<div style="display:flex;gap:6px">' + btns + '</div></div>';
+         '<button class="sm" data-id="' + t.id + '" data-act="' + act + '"' + (t.claimed ? " disabled" : "") + '>' + label + '</button></div>';
   });
+  var a = "";
+  if (AD) {
+    var done = AD.used >= AD.limit;
+    a = '<div class="card row"><div><b>Watch Ad</b><div class="mut">+' + AD.reward + ' pts · ' + AD.used + '/' + AD.limit + ' today</div></div>' +
+        '<button class="sm"' + (done || adBusy ? " disabled" : "") + '>' + (done ? "Done ✓" : adBusy ? "..." : adUnpaid ? "Claim" : "Start") + '</button></div>';
+  }
+  var abox = $("#adbox"); if (abox.dataset.h !== a) { abox.innerHTML = a; abox.dataset.h = a; }
   var box = $("#tasks"); if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
 }
 render();
