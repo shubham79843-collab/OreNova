@@ -1,19 +1,3 @@
-<!-- <!doctype html>
-<html>
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-    <title>Earn App</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  </head>
-  <body style="margin:0">
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
-</html> -->
-
-
-
 <!-- 
 अगर जोड़ने में दिक्कत आए (CLOUDFARE me workers&pages me orenova-api me settings me runtime variable and secrates RAKH KE EDIT CODE KAR KE YE SETTINGS KARNA HAI)
 
@@ -122,7 +106,7 @@ nav button.on{color:var(--g);font-weight:700}
       <button class="btn" id="share">Share</button>
     </div>
   </div>
-  <div class="card"><div class="mut">Friends who joined with your link</div><div class="big" id="refcount">0</div></div>
+  <div class="card"><div class="mut">Friends who joined with your link · you get 15% of their claims</div><div class="big" id="refcount">0</div><div id="friends"></div></div>
 </section>
 
 <!-- WALLET -->
@@ -160,6 +144,7 @@ nav button.on{color:var(--g);font-weight:700}
 var API = "https://orenova-api.shubham79843.workers.dev";   // your Cloudflare Worker URL
 var BOT_USERNAME = "OreNovaMiningBot";                        // without @
 var TAP_COLORS = ["#ff5f6d", "#ffc371", "#ffe66d", "#19e3a0", "#4dc9ff", "#a78bfa", "#ff7ae0", "#ff9f43"];
+var APP_SHORT_NAME = "app";                                    // t.me/BOT/<this> from BotFather
 var AD_BLOCK_ID = "68680";                            // AdsGram Reward block ID
 // ==============================
 
@@ -174,7 +159,7 @@ var AD = null, adBusy = false, adUnpaid = false, adController = null;
 if (tg) { tg.ready(); tg.expand(); }
 var user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
 if (user) $("#uname").textContent = user.first_name;
-var refLink = "https://t.me/" + BOT_USERNAME + "?start=" + (user ? user.id : "demo");
+var refLink = "https://t.me/" + BOT_USERNAME + "/" + APP_SHORT_NAME + "?startapp=" + (user ? user.id : "demo");
 $("#ref").textContent = refLink;
 
 // ---- helpers ----
@@ -204,11 +189,12 @@ function fmt(ms) {
 }
 
 // ---- load data from the server ----
-var refParam = new URLSearchParams(location.search).get("ref");
+var refParam = (window.Telegram && Telegram.WebApp.initDataUnsafe.start_param) ||
+  new URLSearchParams(location.search).get("ref");
 api("/api/init", { ref: refParam }).then(function (j) {
   var u = j.user;
   S.pts = u.pts; S.energy = u.energy; S.refillAt = u.refillAt; S.daily = u.daily; S.streak = u.streak; S.referrals = u.referrals;
-  TASKS = j.tasks; CFG = j.config; AD = j.ad; ready = true; render();
+  TASKS = j.tasks; CFG = j.config; AD = j.ad; showFriends(j.friends || []); ready = true; render();
 }).catch(fail);
 
 // ---- tabs ----
@@ -315,6 +301,16 @@ $("#adbox").onclick = function (e) {
 };
 
 // ---- referral ----
+function showFriends(list) {
+  var box = $("#friends"); box.textContent = "";
+  list.forEach(function (f, i) {
+    var row = document.createElement("div");
+    row.style.cssText = "padding:8px 0;border-top:1px solid var(--bd);word-break:break-word";
+    // textContent: a name can never run as HTML
+    row.textContent = (i + 1) + ". " + (f.first_name || "User") + (f.username ? " (@" + f.username + ")" : "") + " · +" + (f.commission || 0) + " pts";
+    box.appendChild(row);
+  });
+}
 $("#copy").onclick = function () {
   var b = this; try { navigator.clipboard.writeText(refLink); } catch (e) {}
   b.textContent = "Copied ✅"; setTimeout(function () { b.textContent = "Copy Link"; }, 1500);
