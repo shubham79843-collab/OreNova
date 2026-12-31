@@ -11,6 +11,31 @@ js
 js
 "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "https://shubham79843-collab.github.io",
 
+फिर Deploy दबाइए। BOT_TOKEN को कोड में न लिखें, उसे Secret के रूप में ही जोड़ना सुरक्षित है। 
+
+
+
+Bot ko channel ka admin banayein
+
+Channel → Manage Channel → Administrators → Add Admin → @OreNovaMiningBot
+
+Iske bina bot membership check nahi kar payega, aur join karne walon ko bhi "Join the channel first" dikhega.
+
+-->
+
+<!-- 
+अगर जोड़ने में दिक्कत आए (CLOUDFARE me workers&pages me orenova-api me settings me runtime variable and secrates RAKH KE EDIT CODE KAR KE YE SETTINGS KARNA HAI)
+
+ALLOWED_ORIGIN को कोड में सीधे भी रखा जा सकता है। Edit code खोलकर यह लाइन ढूँढिए:
+
+js
+"Access-Control-Allow-Origin": env.ALLOWED_ORIGIN,
+
+और इसे ऐसे बदलिए:
+
+js
+"Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "https://shubham79843-collab.github.io",
+
 फिर Deploy दबाइए। BOT_TOKEN को कोड में न लिखें, उसे Secret के रूप में ही जोड़ना सुरक्षित है। -->
 
 <!doctype html>
@@ -194,7 +219,8 @@ var refParam = (window.Telegram && Telegram.WebApp.initDataUnsafe.start_param) |
 api("/api/init", { ref: refParam }).then(function (j) {
   var u = j.user;
   S.pts = u.pts; S.energy = u.energy; S.refillAt = u.refillAt; S.daily = u.daily; S.streak = u.streak; S.referrals = u.referrals;
-  TASKS = j.tasks; CFG = j.config; AD = j.ad; showFriends(j.friends || []); ready = true; render();
+  // TASKS = j.tasks; CFG = j.config; AD = j.ad; showFriends(j.friends || []); ready = true; render();
+  TASKS = j.tasks; CFG = j.config; AD = null /* j.ad */; showFriends(j.friends || []); ready = true; render();
 }).catch(fail);
 
 // ---- tabs ----
