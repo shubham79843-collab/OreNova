@@ -45,7 +45,7 @@ js
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Tap Miner</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<!-- <script src="https://sad.adsgram.ai/js/sad.min.js"></script> -->
+<script src="https://sad.adsgram.ai/js/sad.min.js"></script>
 <style>
 :root{--g:#19e3a0;--bg:#07131a;--card:#0e2230;--bd:#17384a;--tx:#eaf6f2;--mut:#7d9aa6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -176,8 +176,8 @@ var AD_BLOCK_ID = "68680";                            // AdsGram Reward block ID
 var tg = window.Telegram && window.Telegram.WebApp;
 var $ = function (s) { return document.querySelector(s); };
 var PER_TAP = 1;
-var CFG = { maxEnergy: 2000, refillGap: 72000000, dailyGap: 86400000, dailyRewards: [20, 50, 75, 100, 150, 200, 500], refBonus: 100 };
-var S = { pts: 0, energy: 2000, refillAt: 0, daily: 0, streak: 0, referrals: 0 };
+var CFG = { maxEnergy: 500, refillGap: 72000000, dailyGap: 86400000, dailyRewards: [20, 25, 35, 50, 75, 105, 150], refBonus: 100 };
+var S = { pts: 0, energy: 500, refillAt: 0, daily: 0, streak: 0, referrals: 0 };
 var TASKS = [], pending = 0, ready = false;
 var AD = null, adBusy = false, adUnpaid = false, adController = null;
 
@@ -301,7 +301,8 @@ $("#tasks").onclick = function (e) {
     api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); render(); }).catch(fail);
   } else {
     api("/api/task/claim", { id: t.id }).then(function (r) {
-      t.claimed = 1; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
+      // t.claimed = 1; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
+      t.claimed = 1; t.next_at = r.next_at || 0; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
     }).catch(fail);
   }
 };
@@ -368,9 +369,17 @@ function render() {
   pc.textContent = w > 0 ? "Next reward in " + fmt(w) : "Claim +" + CFG.dailyRewards[S.streak];
 
   var h = "";
-  TASKS.forEach(function (t) {
-    var label = t.claimed ? "Done ✓" : (t.started_at ? "Claim" : "Start");
-    var act = t.started_at ? "claim" : "start";
+  TASKS.forEach(function (t)
+  {
+
+    // var label = t.claimed ? "Done ✓" : (t.started_at ? "Claim" : "Start");
+    // var act = t.started_at ? "claim" : "start";
+    
+    var wait = t.next_at ? t.next_at - Date.now() : 0;
+      if (t.next_at && wait <= 0) { t.claimed = 0; t.started_at = 0; t.next_at = 0; }
+      var label = t.claimed ? (wait > 0 ? "⏳ " + fmt(wait) : "Done ✓") : (t.started_at ? "Claim" : "Start");
+      var act = t.started_at ? "claim" : "start";
+    
     h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + (t.sub || "") + ' · +' + t.reward + ' pts</div></div>' +
          '<button class="sm" data-id="' + t.id + '" data-act="' + act + '"' + (t.claimed ? " disabled" : "") + '>' + label + '</button></div>';
   });
