@@ -38,6 +38,7 @@ js
 
 फिर Deploy दबाइए। BOT_TOKEN को कोड में न लिखें, उसे Secret के रूप में ही जोड़ना सुरक्षित है। -->
 
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -45,7 +46,7 @@ js
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Tap Miner</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+<!-- ADS OFF: <script src="https://sad.adsgram.ai/js/sad.min.js"></script> -->
 <style>
 :root{--g:#19e3a0;--bg:#07131a;--card:#0e2230;--bd:#17384a;--tx:#eaf6f2;--mut:#7d9aa6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -55,9 +56,7 @@ body{margin:0;background:radial-gradient(circle at 50% 25%,#0b2f2c,var(--bg) 62%
 .user{font-weight:700}.user small{display:block;color:var(--mut);font-weight:400}
 .bal{text-align:center;font-size:34px;font-weight:800;margin:10px 0 2px}
 .bal span{color:var(--g)}
-.sub{text-align:center;color:var(--mut);font-size:13px}
-.coinwrap{display:grid;place-items:center;margin:18px 0}
-.coinwrap{perspective:700px}
+.coinwrap{display:grid;place-items:center;margin:18px 0;perspective:700px}
 .coin{width:250px;height:250px;display:grid;place-items:center;cursor:pointer;transition:transform .12s ease-out;transform-style:preserve-3d;animation:float 3s ease-in-out infinite}
 .coin img{width:100%;height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none;filter:drop-shadow(0 18px 22px rgba(0,0,0,.55)) drop-shadow(0 0 26px rgba(255,160,20,.45))}
 @keyframes float{50%{margin-top:-8px}}
@@ -90,6 +89,7 @@ nav button.on{color:var(--g);font-weight:700}
 .day.got{opacity:.55}
 .day.big{grid-column:span 2}
 #toast{position:fixed;left:16px;right:16px;bottom:84px;background:var(--card);border:1px solid var(--g);padding:10px 14px;border-radius:12px;text-align:center;z-index:60}
+#toast.hide{display:none}
 .fl{position:fixed;pointer-events:none;font-weight:800;font-size:28px;text-shadow:0 0 10px currentColor,0 2px 4px rgba(0,0,0,.6);animation:up .7s ease-out forwards}
 @keyframes up{to{transform:translateY(-70px);opacity:0}}
 </style>
@@ -101,7 +101,6 @@ nav button.on{color:var(--g);font-weight:700}
 <!-- TAP -->
 <section id="tap">
   <div class="bal"><span id="pts">0</span> $ORN </div>
-  <!-- <div class="sub">Virtual points for fun. Not real money or crypto.</div> -->
   <div class="coinwrap"><div class="coin" id="coin"><img src="coin.png" alt="coin" draggable="false"></div></div>
   <div class="grid">
     <div class="pill">⚡ <b id="en">0</b>/<span id="maxen"></span></div>
@@ -171,13 +170,14 @@ var BOT_USERNAME = "OreNovaMiningBot";                        // without @
 var TAP_COLORS = ["#ff5f6d", "#ffc371", "#ffe66d", "#19e3a0", "#4dc9ff", "#a78bfa", "#ff7ae0", "#ff9f43"];
 var APP_SHORT_NAME = "app";                                    // t.me/BOT/<this> from BotFather
 var AD_BLOCK_ID = "68680";                            // AdsGram Reward block ID
+var ADS_ON = false;                                   // true = ads chalu (upar script bhi uncomment karein)
 // ==============================
 
 var tg = window.Telegram && window.Telegram.WebApp;
 var $ = function (s) { return document.querySelector(s); };
 var PER_TAP = 1;
-var CFG = { maxEnergy: 500, refillGap: 72000000, dailyGap: 86400000, dailyRewards: [20, 25, 35, 50, 75, 105, 150], refBonus: 100 };
-var S = { pts: 0, energy: 500, refillAt: 0, daily: 0, streak: 0, referrals: 0 };
+var CFG = { maxEnergy: 2000, refillGap: 72000000, dailyGap: 86400000, dailyRewards: [20, 50, 75, 100, 150, 200, 500], refBonus: 100 };
+var S = { pts: 0, energy: 2000, refillAt: 0, daily: 0, streak: 0, referrals: 0 };
 var TASKS = [], pending = 0, ready = false;
 var AD = null, adBusy = false, adUnpaid = false, adController = null;
 
@@ -219,8 +219,7 @@ var refParam = (window.Telegram && Telegram.WebApp.initDataUnsafe.start_param) |
 api("/api/init", { ref: refParam }).then(function (j) {
   var u = j.user;
   S.pts = u.pts; S.energy = u.energy; S.refillAt = u.refillAt; S.daily = u.daily; S.streak = u.streak; S.referrals = u.referrals;
-  // TASKS = j.tasks; CFG = j.config; AD = j.ad; showFriends(j.friends || []); ready = true; render();
-  TASKS = j.tasks; CFG = j.config; AD = null /* j.ad */; showFriends(j.friends || []); ready = true; render();
+  TASKS = j.tasks; CFG = j.config; AD = ADS_ON ? j.ad : null; showFriends(j.friends || []); ready = true; render();
 }).catch(fail);
 
 // ---- tabs ----
@@ -301,7 +300,7 @@ $("#tasks").onclick = function (e) {
     api("/api/task/start", { id: t.id }).then(function () { t.started_at = Date.now(); render(); }).catch(fail);
   } else {
     api("/api/task/claim", { id: t.id }).then(function (r) {
-      // t.claimed = 1; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
+      // next_at: server batata hai task dobara kab khulega (sirf repeat wale task)
       t.claimed = 1; t.next_at = r.next_at || 0; S.pts = r.pts + pending; render(); toast("+" + t.reward + " points!");
     }).catch(fail);
   }
@@ -369,17 +368,11 @@ function render() {
   pc.textContent = w > 0 ? "Next reward in " + fmt(w) : "Claim +" + CFG.dailyRewards[S.streak];
 
   var h = "";
-  TASKS.forEach(function (t)
-  {
-
-    // var label = t.claimed ? "Done ✓" : (t.started_at ? "Claim" : "Start");
-    // var act = t.started_at ? "claim" : "start";
-    
+  TASKS.forEach(function (t) {
     var wait = t.next_at ? t.next_at - Date.now() : 0;
-      if (t.next_at && wait <= 0) { t.claimed = 0; t.started_at = 0; t.next_at = 0; }
-      var label = t.claimed ? (wait > 0 ? "⏳ " + fmt(wait) : "Done ✓") : (t.started_at ? "Claim" : "Start");
-      var act = t.started_at ? "claim" : "start";
-    
+    if (t.next_at && wait <= 0) { t.claimed = 0; t.started_at = 0; t.next_at = 0; }
+    var label = t.claimed ? (wait > 0 ? "⏳ " + fmt(wait) : "Done ✓") : (t.started_at ? "Claim" : "Start");
+    var act = t.started_at ? "claim" : "start";
     h += '<div class="card row"><div><b>' + t.title + '</b><div class="mut">' + (t.sub || "") + ' · +' + t.reward + ' pts</div></div>' +
          '<button class="sm" data-id="' + t.id + '" data-act="' + act + '"' + (t.claimed ? " disabled" : "") + '>' + label + '</button></div>';
   });
